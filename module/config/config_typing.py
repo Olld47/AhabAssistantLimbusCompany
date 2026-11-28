@@ -372,6 +372,9 @@ class ConfigModel(BaseModel):
     task_stall_timeout: int
     """页面无进展后的默认重启等待时间（秒）；不覆盖流程显式指定的超时"""
 
+    stall_notify_instead_of_restart: bool
+    """卡死时只弹通知而不重启游戏；PlayCover 重启需要重新登录时开启"""
+
     adb_reconnect_on_error: bool
     """ADB或minitouch连接失效时自动重连"""
 

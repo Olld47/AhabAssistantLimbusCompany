@@ -24,7 +24,16 @@ def back_init_menu(*, allow_restart: bool = True):
             if not allow_restart:
                 log.warning("无法返回主界面，本次调用禁用内部重启，返回失败")
                 return False
-            from tasks.base.retry import kill_game, restart_game
+            from tasks.base.retry import kill_game, restart_game, should_notify_instead_of_restart
+
+            if should_notify_instead_of_restart():
+                # 与 check_times 保持一致：开启了"只通知不重启"就停下来等人处理。
+                # PlayCover 下重启游戏要重新登录，自动重启的代价比卡住更大。
+                log.error(f"返回主界面等待超过{recovery_timeout}秒，按设置不重启游戏，仅发送通知")
+                from module.system_actions import notify_user
+
+                notify_user("AALC 无法返回主界面", f"已等待 {recovery_timeout} 秒，请手动检查游戏画面")
+                return False
 
             log.error(f"返回主界面等待超过{recovery_timeout}秒，尝试重启游戏")
             kill_game()

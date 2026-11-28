@@ -19,6 +19,9 @@ from utils.utils import check_game_running
 
 _last_title_screen_tap_time = 0.0
 _last_simulator_alive_check_time = 0.0
+# 卡死通知的节流时间戳：同一轮卡住只提醒一次，避免每轮循环都弹
+_last_stall_notify_time = 0.0
+STALL_NOTIFY_INTERVAL = 600.0
 DEFAULT_TASK_STALL_TIMEOUT = 90
 MIN_TASK_STALL_TIMEOUT = 30
 
@@ -148,8 +151,20 @@ def get_task_stall_timeout() -> int:
     return max(MIN_TASK_STALL_TIMEOUT, configured_timeout)
 
 
+def should_notify_instead_of_restart() -> bool:
+    """卡死时是否只弹通知、不重启游戏。
+
+    主要给 PlayCover 用：那里重启游戏要重新走登录流程，代价远大于
+    普通模拟器，宁可停下来等人处理，也不要自动把游戏重启掉。
+    """
+    try:
+        return bool(cfg.get_value("stall_notify_instead_of_restart", False))
+    except Exception:
+        return False
+
+
 def check_times(start_time, timeout=None, logs=True):
-    """检查是否卡死超时，若是则尝试关闭重启游戏"""
+    """检查是否卡死超时，若是则按配置重启游戏或只弹通知"""
     if timeout is None:
         timeout = get_task_stall_timeout()
     now_time = time.time()
@@ -161,6 +176,17 @@ def check_times(start_time, timeout=None, logs=True):
         )
         sleep(1)
     if now_time - start_time > timeout:
+        if should_notify_instead_of_restart():
+            # 只提醒、不重启：PlayCover 重启游戏要重新登录，代价太高
+            global _last_stall_notify_time
+            elapsed = int(now_time - start_time)
+            log.warning(f"已卡死超过{timeout}秒，按设置不重启游戏，仅发送通知")
+            if now_time - _last_stall_notify_time >= STALL_NOTIFY_INTERVAL:
+                _last_stall_notify_time = now_time
+                from module.system_actions import notify_user
+
+                notify_user("AALC 任务卡住", f"已卡住 {elapsed} 秒，请手动检查游戏画面")
+            return True
         log.info(f"已卡死超过{timeout}秒，尝试关闭重启游戏")
         kill_game()
         restart_game()

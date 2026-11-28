@@ -142,6 +142,43 @@ def apply_power_keep_awake(enable: bool) -> None:
         log.exception("设置防息屏状态失败")
 
 
+def notify_user(title: str, message: str) -> bool:
+    """弹一条系统通知，成功返回 True。
+
+    用于「卡死时只提醒、不重启游戏」这类需要人来介入的场景：
+    PlayCover 下重启游戏要重新走登录流程，成本远高于普通模拟器，
+    所以把决定权交还用户，只负责把状态说出来。
+
+    macOS 走 osascript（无需额外依赖）；Windows 走已有的 toast。
+    失败只记日志，不影响调用方流程。
+    """
+    try:
+        if os.name == "nt":
+            from app.windows_toast import send_toast
+
+            return bool(send_toast(title, message))
+
+        if os.uname().sysname == "Darwin":
+            script = f'display notification {_applescript_quote(message)} with title {_applescript_quote(title)}'
+            result = _run_command_result(["osascript", "-e", script])
+            if result.returncode == 0:
+                return True
+            log.warning(f"系统通知发送失败: {result.stderr.strip()}")
+            return False
+
+        log.info(f"当前平台不支持系统通知：{title} - {message}")
+        return False
+    except Exception:
+        log.exception("发送系统通知失败")
+        return False
+
+
+def _applescript_quote(text: str) -> str:
+    """把文本包装成 AppleScript 字符串字面量（转义引号与反斜杠）。"""
+    escaped = str(text).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
 def _action_exit_game() -> None:
     from module.game_and_screen import game_process, screen
 

@@ -255,6 +255,18 @@ class SettingInterface(QWidget):
             parent=self.simulator_setting_group,
         )
 
+        self.stall_notify_card = SwitchSettingCard(
+            FIF.MESSAGE,
+            QT_TRANSLATE_NOOP("SwitchSettingCard", "卡死时只通知不重启游戏"),
+            QT_TRANSLATE_NOOP(
+                "SwitchSettingCard",
+                "开启后任务卡死只弹通知提醒，<font color=red>不会自动重启游戏</font>。"
+                "适合 PlayCover 等重启后需要重新登录的场景",
+            ),
+            "stall_notify_instead_of_restart",
+            parent=self.simulator_setting_group,
+        )
+
         self.game_path_group = BaseSettingCardGroup(
             QT_TRANSLATE_NOOP("BaseSettingCardGroup", "启动游戏"), self.scroll_widget
         )
@@ -528,6 +540,7 @@ class SettingInterface(QWidget):
         self.simulator_setting_group.addSettingCard(self.simulator_port_chance_card)
         self.simulator_setting_group.addSettingCard(self.start_emulator_timeout_chance_card)
         self.simulator_setting_group.addSettingCard(self.task_stall_timeout_chance_card)
+        self.simulator_setting_group.addSettingCard(self.stall_notify_card)
 
         self.game_path_group.addSettingCard(self.game_path_card)
         self.game_path_group.addSettingCard(self.autostart_card)
@@ -791,6 +804,7 @@ class SettingInterface(QWidget):
         self.simulator_port_chance_card.retranslateUi()
         self.start_emulator_timeout_chance_card.retranslateUi()
         self.task_stall_timeout_chance_card.retranslateUi()
+        self.stall_notify_card.retranslateUi()
         self.game_path_card.retranslateUi()
         self.game_path_group.retranslateUi()
         self.autodaily_group.retranslateUi()
