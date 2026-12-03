@@ -9,25 +9,13 @@ from PIL import Image
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
-try:
-    import win32gui  # Windows-only：窗口前台检测/恢复用
-    from win32con import WHEEL_DELTA
-except ImportError:
-    # 非 Windows 平台：这个工具依赖 Win32 窗口句柄，功能本身不可用，
-    # 但模块必须能导入 —— 它在 tasks.tools 的导入链上，裸导入会让
-    # 整个应用在 macOS 上起不来。
-    win32gui = None  # type: ignore[assignment]
-    WHEEL_DELTA = 120  # 标准滚轮一格的值，仅用于参数计算
-
 from module.automation import auto
-from module.automation.input_handlers.input import BackgroundInput, Input
-from module.automation.screenshot import ScreenShot
 from module.config import cfg
-from module.game_and_screen import screen
 from module.logger import log
 from module.ocr import ocr
 from tasks.base.retry import get_task_stall_timeout, retry
 from tasks.tools.schemacraft_map import FloorMap, read_map
+from tasks.tools.schemacraft_operator import create_operator, wheel_step
 from tasks.tools.ui_style import apply_tool_window_theme
 from utils.image_utils import ImageUtils
 from utils.path_manager import path_manager
@@ -212,34 +200,16 @@ class SchemacraftRun(QThread):
             self.log_node(interrupted=True)
 
     def _play(self):
-        hwnd = None
-        if cfg.simulator:
-            from tasks.base.script_task_scheme import init_game
-
-            self.status.emit("正在连接模拟器")
-            init_game()
-            mouse = auto.input_handler
-            capture = ScreenShot.take_screenshot
-            log.info("图式构筑：已连接模拟器，使用截图和触控")
-        else:
-            hwnd = screen.handle.init_handle(screen.title)
-            if not hwnd:
-                raise RuntimeError("请先打开 Windows 游戏客户端")
-            if screen.handle.isMinimized:
-                screen.handle.restore()
-            if not screen.handle.isActive:
-                try:
-                    screen.handle.setForeground()
-                except Exception:
-                    # 拿不到窗口前台权限（Windows 上通常是 win32gui.error）。
-                    # 这里宽泛捕获：该工具只在 Windows 可用，但模块本身要能
-                    # 在其它平台导入，不能把 win32gui 当必存在。
-                    self.status.emit("请将游戏切到前台")
-            auto.init_input()
-            mouse = BackgroundInput()
-            capture = ScreenShot.take_screenshot_gdi
-        if mouse.is_pause:
-            raise RuntimeError("请先恢复 AALC 的输入")
+        # 平台差异全部收在 operator 里：桌面走窗口句柄 + GDI 截图，
+        # 模拟器（PlayCover 等）走设备通道。这里只剩玩法逻辑。
+        operator = create_operator()
+        try:
+            operator.prepare(self.status.emit)
+        except Exception:
+            # 连接失败就把原因原样抛出，交给 run() 统一收尾
+            raise
+        if reason := operator.pause_reason():
+            raise RuntimeError(reason)
         path_manager.initialize_paths(reset_eliminations=False)
         templates = {}
         timeout = get_task_stall_timeout()
@@ -251,11 +221,9 @@ class SchemacraftRun(QThread):
         battle_turn = 0
         self.status.emit("正在识别游戏画面")
         while not self.stop_requested.is_set():
-            if hwnd is not None and (
-                screen.handle.hwnd != hwnd or (win32gui is not None and not win32gui.IsWindow(hwnd))
-            ):
+            if operator.lost():
                 raise RuntimeError("游戏窗口已关闭")
-            if hwnd is not None and not screen.handle.isActive:
+            if operator.uses_window_handle and not operator.ready():
                 if self.inactive_since is None:
                     self.inactive_since = monotonic()
                     log.info("图式构筑：等待游戏窗口回到前台")
@@ -272,12 +240,11 @@ class SchemacraftRun(QThread):
                 self.inactive_since = None
                 self.status.emit("继续识别游戏画面")
             frame = None
-            if (image := capture(gray=False)) is not None:
+            if (image := operator.capture()) is not None:
                 width, height = image.size
-                if hwnd is not None and (width, height) != (screen.handle.width(True), screen.handle.height(True)):
-                    raise RuntimeError("请让游戏窗口完整显示在同一块屏幕上")
-                if abs(width * 9 - height * 16) > 16:
-                    raise RuntimeError("请将游戏画面设为 16:9")
+                size_ok, size_error = operator.frame_size_ok(image)
+                if not size_ok:
+                    raise RuntimeError(size_error)
                 was_in_battle = self.waiting_for_battle
                 frame = SchemacraftFrame(image, templates)
                 action = self.next_action(frame)
@@ -339,19 +306,20 @@ class SchemacraftRun(QThread):
                         return
                     if self.stop_requested.is_set():
                         break
-                    if hwnd is None or (screen.handle.isActive and screen.handle.hwnd == hwnd):
-                        x = round(position[0] * width / 2560)
-                        y = round(position[1] * height / 1440)
+                    if operator.ready():
+                        x, y = operator.normalize(position, image)
                         if position in (SCAN_MAP, SCAN_MAP_UP):
-                            if hwnd is None:
-                                distance = height // (3 if self.map_scans else 2)
-                                mouse.mouse_drag(x, y, 0.3, 0, distance if position == SCAN_MAP_UP else -distance)
+                            if operator.uses_window_handle:
+                                # 桌面：滚轮翻地图（滚动量以滚轮格为单位）
+                                operator.scroll(x, y, -5 * wheel_step())
                             else:
-                                foreground = Input()
-                                foreground.mouse_move(foreground.pos_offset(x, y))
-                                foreground.mouse_scroll(-5 * WHEEL_DELTA)
+                                # 模拟器：用拖拽翻地图，距离按屏幕高度估算
+                                distance = height // (3 if self.map_scans else 2)
+                                operator.drag(
+                                    x, y, 0, distance if position == SCAN_MAP_UP else -distance, 0.3
+                                )
                         else:
-                            mouse.mouse_click(x, y)
+                            operator.click(x, y)
                         self.status.emit(label)
                         log.info(f"图式构筑：{label}")
                         last_click = monotonic()

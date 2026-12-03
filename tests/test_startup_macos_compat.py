@@ -77,19 +77,50 @@ def test_missing_startfile_does_not_crash_start_game():
         assert game.start_game() is True
 
 
-def test_schemacraft_tolerates_missing_win32():
-    """schemacraft 依赖 Win32 窗口句柄，但模块本身必须能导入。
+def test_schemacraft_logic_has_no_platform_dependency():
+    """玩法逻辑层不应再直接接触 Win32 / 窗口句柄。
 
-    它在 app.my_app → app.tools_interface → tasks.tools 的链路上，
-    裸导入会让 macOS 上整个应用起不来。
+    平台相关的东西都收在 schemacraft_operator 里了，这样上游改动玩法逻辑
+    时不会因为平台代码产生冲突。
     """
     module = importlib.import_module("tasks.tools.schemacraft")
-    assert hasattr(module, "win32gui")
-    assert hasattr(module, "WHEEL_DELTA")
+    for forbidden in ("win32gui", "win32con", "WHEEL_DELTA", "BackgroundInput", "screen"):
+        assert not hasattr(module, forbidden), (
+            f"schemacraft 逻辑层不应再引用 {forbidden}，应留在 schemacraft_operator"
+        )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="仅在非 Windows 上校验降级值")
-def test_schemacraft_wheel_delta_fallback():
-    """非 Windows 上 WHEEL_DELTA 应回退到标准值，保证参数计算不炸。"""
-    module = importlib.import_module("tasks.tools.schemacraft")
-    assert module.WHEEL_DELTA == 120
+def test_operator_wheel_step_fallback():
+    """非 Windows 上滚轮格值回退到标准 120，保证参数计算不炸。"""
+    module = importlib.import_module("tasks.tools.schemacraft_operator")
+    assert module.wheel_step() == 120
+
+
+def test_operator_factory_picks_simulator_when_configured(monkeypatch):
+    """配置为模拟器时应选模拟器实现（PlayCover 走这条）。"""
+    module = importlib.import_module("tasks.tools.schemacraft_operator")
+
+    class _Cfg:
+        simulator = True
+
+    monkeypatch.setattr(module, "cfg", _Cfg(), raising=False)
+    assert isinstance(module.create_operator(), module.SimulatorOperator)
+
+
+def test_operator_factory_picks_desktop_by_default(monkeypatch):
+    """未开模拟器时选桌面实现。"""
+    module = importlib.import_module("tasks.tools.schemacraft_operator")
+
+    class _Cfg:
+        simulator = False
+
+    monkeypatch.setattr(module, "cfg", _Cfg(), raising=False)
+    assert isinstance(module.create_operator(), module.DesktopOperator)
+
+
+def test_simulator_operator_does_not_need_window_handle():
+    """模拟器实现不依赖窗口句柄——这是 PlayCover 能用的前提。"""
+    module = importlib.import_module("tasks.tools.schemacraft_operator")
+    assert module.SimulatorOperator.uses_window_handle is False
+    assert module.DesktopOperator.uses_window_handle is True
