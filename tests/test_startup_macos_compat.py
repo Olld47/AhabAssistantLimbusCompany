@@ -10,6 +10,11 @@
 
 修复：win32gui 改为可选导入；没有 Win32 接口时按进程名判断游戏是否存活，
 并跳过仅 Windows 存在的 os.startfile。
+
+同类问题第二次出现：tasks/tools/schemacraft.py 也裸导入了 win32gui（以及
+win32con.WHEEL_DELTA），而它在 app.my_app → app.tools_interface →
+tasks.tools 的导入链上，同样会让整个应用起不来。已改为可选导入。
+新增工具时应留意：tasks/ 下的模块都在启动链路上，不能假设 pywin32 存在。
 """
 
 import importlib
@@ -23,6 +28,9 @@ STARTUP_CHAIN = [
     "module.game_and_screen",
     "module.automation",
     "app.base_combination",
+    "app.tools_interface",
+    "tasks.tools",
+    "tasks.tools.schemacraft",
 ]
 
 
@@ -67,3 +75,21 @@ def test_missing_startfile_does_not_crash_start_game():
          patch.object(game_module, "sleep"), \
          patch.object(game_module.webbrowser, "open", return_value=True):
         assert game.start_game() is True
+
+
+def test_schemacraft_tolerates_missing_win32():
+    """schemacraft 依赖 Win32 窗口句柄，但模块本身必须能导入。
+
+    它在 app.my_app → app.tools_interface → tasks.tools 的链路上，
+    裸导入会让 macOS 上整个应用起不来。
+    """
+    module = importlib.import_module("tasks.tools.schemacraft")
+    assert hasattr(module, "win32gui")
+    assert hasattr(module, "WHEEL_DELTA")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="仅在非 Windows 上校验降级值")
+def test_schemacraft_wheel_delta_fallback():
+    """非 Windows 上 WHEEL_DELTA 应回退到标准值，保证参数计算不炸。"""
+    module = importlib.import_module("tasks.tools.schemacraft")
+    assert module.WHEEL_DELTA == 120

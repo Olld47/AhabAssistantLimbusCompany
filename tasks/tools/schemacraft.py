@@ -5,11 +5,19 @@ from time import monotonic, time_ns
 
 import cv2
 import numpy as np
-import win32gui
 from PIL import Image
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
-from win32con import WHEEL_DELTA
+
+try:
+    import win32gui  # Windows-only：窗口前台检测/恢复用
+    from win32con import WHEEL_DELTA
+except ImportError:
+    # 非 Windows 平台：这个工具依赖 Win32 窗口句柄，功能本身不可用，
+    # 但模块必须能导入 —— 它在 tasks.tools 的导入链上，裸导入会让
+    # 整个应用在 macOS 上起不来。
+    win32gui = None  # type: ignore[assignment]
+    WHEEL_DELTA = 120  # 标准滚轮一格的值，仅用于参数计算
 
 from module.automation import auto
 from module.automation.input_handlers.input import BackgroundInput, Input
@@ -222,7 +230,10 @@ class SchemacraftRun(QThread):
             if not screen.handle.isActive:
                 try:
                     screen.handle.setForeground()
-                except win32gui.error:
+                except Exception:
+                    # 拿不到窗口前台权限（Windows 上通常是 win32gui.error）。
+                    # 这里宽泛捕获：该工具只在 Windows 可用，但模块本身要能
+                    # 在其它平台导入，不能把 win32gui 当必存在。
                     self.status.emit("请将游戏切到前台")
             auto.init_input()
             mouse = BackgroundInput()
@@ -240,7 +251,9 @@ class SchemacraftRun(QThread):
         battle_turn = 0
         self.status.emit("正在识别游戏画面")
         while not self.stop_requested.is_set():
-            if hwnd is not None and (screen.handle.hwnd != hwnd or not win32gui.IsWindow(hwnd)):
+            if hwnd is not None and (
+                screen.handle.hwnd != hwnd or (win32gui is not None and not win32gui.IsWindow(hwnd))
+            ):
                 raise RuntimeError("游戏窗口已关闭")
             if hwnd is not None and not screen.handle.isActive:
                 if self.inactive_since is None:
