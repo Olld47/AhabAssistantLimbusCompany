@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from pathlib import Path
 from re import IGNORECASE, findall, search
 from threading import Event
 from time import monotonic, time_ns
@@ -15,7 +16,7 @@ from module.logger import log
 from module.ocr import ocr
 from tasks.base.retry import get_task_stall_timeout, retry
 from tasks.tools.schemacraft_map import FloorMap, read_map
-from tasks.tools.schemacraft_operator import create_operator, wheel_step
+from tasks.tools.schemacraft_operator import create_operator
 from tasks.tools.ui_style import apply_tool_window_theme
 from utils.image_utils import ImageUtils
 from utils.path_manager import path_manager
@@ -28,8 +29,10 @@ PASS_CONFIRM = (1280, 1024)
 REWARD_CONFIRM = (2257, 1314)
 SCHEMA_CONFIRM = (2293, 1317)
 START_CRAFT = (2285, 1305)
+ROLL_DICE = (2138, 1086)
 SCAN_MAP = (1200, 740)
 SCAN_MAP_UP = (1200, 741)
+CLEAR_MAP_HOVER = (1920, 70)  # 顶栏空白，避开地图节点和右侧功能按钮。
 
 
 def image_edges(image):
@@ -307,19 +310,7 @@ class SchemacraftRun(QThread):
                     if self.stop_requested.is_set():
                         break
                     if operator.ready():
-                        x, y = operator.normalize(position, image)
-                        if position in (SCAN_MAP, SCAN_MAP_UP):
-                            if operator.uses_window_handle:
-                                # 桌面：滚轮翻地图（滚动量以滚轮格为单位）
-                                operator.scroll(x, y, -5 * wheel_step())
-                            else:
-                                # 模拟器：用拖拽翻地图，距离按屏幕高度估算
-                                distance = height // (3 if self.map_scans else 2)
-                                operator.drag(
-                                    x, y, 0, distance if position == SCAN_MAP_UP else -distance, 0.3
-                                )
-                        else:
-                            operator.click(x, y)
+                        self.perform_action(operator, position, image)
                         self.status.emit(label)
                         log.info(f"图式构筑：{label}")
                         last_click = monotonic()
@@ -347,6 +338,32 @@ class SchemacraftRun(QThread):
                 raise RuntimeError(f"等待下一步超过 {timeout} 秒。请查看游戏当前画面，再点开始可继续")
             self.stop_requested.wait(0.75)
         self.status.emit("图式构筑已停止")
+
+    def perform_action(self, operator, position, image):
+        """执行一个动作。平台差异（GDI/后台输入 vs 设备通道）由 operator 负责。
+
+        保留上游的两条约定：
+        - 翻地图：桌面用滚轮、模拟器用纵向拖拽；
+        - 桌面点完要把鼠标移到顶栏空白（CLEAR_MAP_HOVER），否则悬停高亮会
+          干扰下一帧的模板匹配。
+        """
+        x, y = operator.normalize(position, image)
+        _, height = image.size
+        if position in (SCAN_MAP, SCAN_MAP_UP):
+            if operator.uses_window_handle:
+                # 桌面：滚轮翻地图。Input.mouse_scroll 接收滚轮格数。
+                operator.scroll(x, y, -5)
+            else:
+                # 模拟器：用拖拽翻地图，距离按屏幕高度估算
+                distance = height // (3 if self.map_scans else 2)
+                operator.drag(x, y, 0, distance if position == SCAN_MAP_UP else -distance, 0.3)
+        elif position != CLEAR_MAP_HOVER:
+            operator.click(x, y)
+
+        if operator.uses_window_handle:
+            # 点击/缩放会让光标停在图标下，悬停高亮会破坏下一帧模板匹配。
+            hover_x, hover_y = operator.normalize(CLEAR_MAP_HOVER, image)
+            operator.move(hover_x, hover_y)
 
     def next_action(self, frame: SchemacraftFrame):
         if position := (
@@ -441,7 +458,7 @@ class SchemacraftRun(QThread):
             self.reset_reward_choices()
             if self.schema_confirm_ready(frame):
                 return "确认罪人奖励包", SCHEMA_CONFIRM
-            return "选择第一位罪人的奖励包", (292, 550)
+            return "选择第一位罪人的奖励包", (370, 360)
         if frame.find("battle_reward_pack_choice_assets"):
             self.reset_reward_choices()
             self.record_regular_win()
@@ -452,7 +469,7 @@ class SchemacraftRun(QThread):
         if boss_reward or frame.find("clear_reward", (240, 27, 840, 89), threshold=0.88):
             if not boss_reward:
                 self.record_regular_win()
-            if full := frame.find("team_full", (300, 1106, 2110, 1164), threshold=0.80):
+            if full := frame.find("team_full", (300, 1090, 2110, 1164), threshold=0.80):
                 self.skip_pending_reward()
                 x, _ = full[0]
                 return "队伍已满，改领人格碎片", (x + 82, 384)
@@ -609,6 +626,12 @@ class SchemacraftRun(QThread):
             self.route.arrive()
             self.entering_event = False
         view = read_map(frame, self.route.current)
+        if view is None and not cfg.simulator and not self.map_hover_cleared:
+            self.map_hover_cleared = True
+            self.map_scan_at = 0
+            return "移开鼠标，重新识别地图", CLEAR_MAP_HOVER
+        if view is not None:
+            self.map_hover_cleared = False
         if view is not None and (target := self.route.choose(view)) is not None:
             self.route.target = target
             kind = self.route.kinds[target]
@@ -625,7 +648,7 @@ class SchemacraftRun(QThread):
             if frame.blue_fraction(frame.box("remaining_rolls_assets")) > 0.45:
                 self.route.rejected.clear()
                 self.reset_map_roll()
-                return "投掷骰子", (2085, 1115)
+                return "投掷骰子", ROLL_DICE
             return None
 
         now = monotonic()
@@ -637,13 +660,27 @@ class SchemacraftRun(QThread):
             if self.map_scans:
                 position, self.map_scans = self.map_scans[0], self.map_scans[1:]
                 self.map_scan_at = now + 4
+                log.info("图式构筑：%s，调整地图后重试", "未识别到玩家图标" if view is None else "未识别到可达路线")
                 return "搜索地图上可达的节点", position
+            self.save_map_failure(frame, "未识别到玩家图标" if view is None else "未识别到可达路线")
             raise RuntimeError("未识别到通往新节点的路线，已保留当前局")
         return None
+
+    def save_map_failure(self, frame, reason):
+        path = Path("cache/schemacraft") / f"{self.run_id}-map-failure.png"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            Image.fromarray(frame.color).save(path)
+            log.warning(
+                "图式构筑：%s，当前位置=%s，目标=%s，彩色截图=%s", reason, self.route.current, self.route.target, path
+            )
+        except OSError:
+            log.exception("图式构筑：保存地图故障截图失败")
 
     def reset_map_roll(self):
         self.map_scan_at = 0
         self.map_scans = None
+        self.map_hover_cleared = False
 
     def enter_node(self, frame, position):
         self.update_schema(frame)
@@ -661,6 +698,8 @@ class SchemacraftRun(QThread):
             visited = bool(search(r"\balready\s*visited\b", title, flags=IGNORECASE))
         boss = bool(frame.find("boss_encounter_assets", threshold=0.9))
         boss = boss or bool(search(r"\bboss\s+encounter\b", title, flags=IGNORECASE))
+        # 进入时的 CONNECTING 提示可能遮住标题，保留此节点已经核实的首领身份。
+        boss = boss or (self.entering_encounter and self.route.entered and self.boss_encounter and kind == "boss_node")
         # 接手续局或跨多格点首领时，先从详情核实目标。
         if target is None and not boss:
             return "关闭节点详情，重新选路", (720, 430)
