@@ -90,13 +90,6 @@ def test_schemacraft_logic_has_no_platform_dependency():
         )
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="仅在非 Windows 上校验降级值")
-def test_operator_wheel_step_fallback():
-    """非 Windows 上滚轮格值回退到标准 120，保证参数计算不炸。"""
-    module = importlib.import_module("tasks.tools.schemacraft_operator")
-    assert module.wheel_step() == 120
-
-
 def test_operator_factory_picks_simulator_when_configured(monkeypatch):
     """配置为模拟器时应选模拟器实现（PlayCover 走这条）。"""
     module = importlib.import_module("tasks.tools.schemacraft_operator")

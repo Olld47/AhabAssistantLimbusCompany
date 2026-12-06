@@ -90,6 +90,14 @@ class SchemacraftOperator:
         """在 (x, y) 处滚动；direction 为负表示向下。"""
         raise NotImplementedError
 
+    def move(self, x: int, y: int) -> None:
+        """把光标移到 (x, y)，不点击。
+
+        桌面端点完要移开光标，避免悬停高亮影响下一帧模板匹配；
+        模拟器没有真实光标，默认什么都不做。
+        """
+        return None
+
     def normalize(self, position, image) -> tuple[int, int]:
         """把 2560x1440 基准坐标换算成当前画面坐标。"""
         width, height = image.size
@@ -203,6 +211,12 @@ class DesktopOperator(SchemacraftOperator):
         foreground.mouse_move(foreground.pos_offset(x, y))
         foreground.mouse_scroll(direction)
 
+    def move(self, x: int, y: int) -> None:
+        from module.automation.input_handlers.input import Input
+
+        foreground = Input()
+        foreground.mouse_move(foreground.pos_offset(x, y))
+
 
 def _win32gui():
     """惰性取 win32gui；非 Windows 返回 None。"""
@@ -217,16 +231,6 @@ def _win32gui():
         module = None
     globals()["_CACHED_WIN32GUI"] = module
     return module
-
-
-def wheel_step() -> int:
-    """滚轮一格的值；非 Windows 回退标准 120。"""
-    try:
-        from win32con import WHEEL_DELTA  # noqa: PLC0415  Windows-only
-
-        return WHEEL_DELTA
-    except ImportError:
-        return 120
 
 
 def create_operator() -> SchemacraftOperator:

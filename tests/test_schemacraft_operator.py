@@ -149,8 +149,3 @@ def test_frame_size_rejects_non_16_9():
 # ---------- 滚轮步长 ----------
 
 
-@pytest.mark.skipif(
-    __import__("sys").platform == "win32", reason="仅在非 Windows 上校验回退值"
-)
-def test_wheel_step_falls_back_on_non_windows():
-    assert operator_module.wheel_step() == 120
