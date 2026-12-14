@@ -27,7 +27,6 @@ win32gui、BackgroundInput、GDI 这些概念。以后上游改动玩法逻辑�
 from __future__ import annotations
 
 from module.automation import auto
-from module.automation.screenshot import ScreenShot
 from module.config import cfg
 from module.logger import log
 
@@ -98,6 +97,14 @@ class SchemacraftOperator:
         """
         return None
 
+    def needs_blank_move(self) -> bool:
+        """点击后是否需要把光标移到空白处。
+
+        模拟器没有真实光标，恒为 False；桌面在后台点击且窗口非前台时
+        也不应移动（会把光标挪到别的窗口，见上游 mouse_to_blank 的处理）。
+        """
+        return False
+
     def normalize(self, position, image) -> tuple[int, int]:
         """把 2560x1440 基准坐标换算成当前画面坐标。"""
         width, height = image.size
@@ -120,20 +127,15 @@ class SimulatorOperator(SchemacraftOperator):
         self.handle = auto.input_handler
         log.info("图式构筑：已连接模拟器，使用截图和触控")
 
-    def pause_reason(self) -> str | None:
-        # 部分输入模块支持暂停（用户手动接管时），沿用原有判断
-        if getattr(self.handle, "is_pause", False):
-            return "请先恢复 AALC 的输入"
-        return None
-
     def capture(self):
-        return ScreenShot.take_screenshot(gray=False)
+        # interval=0：图式构筑自己控制节奏，不额外等截图间隔（沿用上游）
+        return auto.take_screenshot(gray=False, interval=0)
 
     def click(self, x: int, y: int) -> None:
-        self.handle.mouse_click(x, y)
+        auto.mouse_click(x, y)
 
     def drag(self, x: int, y: int, dx: int, dy: int, duration: float = 0.3) -> None:
-        self.handle.mouse_drag(x, y, duration, 0, dy)
+        auto.mouse_drag(x, y, duration, 0, dy)
 
     def scroll(self, x: int, y: int, direction: int) -> None:
         # PlayCover 的 mouse_scroll 作用于整屏，坐标参数不参与；
@@ -147,15 +149,16 @@ class DesktopOperator(SchemacraftOperator):
     uses_window_handle = True
 
     def prepare(self, status_cb) -> None:
-        from module.automation.input_handlers.input import BackgroundInput
         from module.game_and_screen import screen
 
         self.handle = screen.handle.init_handle(screen.title)
         if not self.handle:
             raise RuntimeError("请先打开 Windows 游戏客户端")
+        # 后台点击模式不需要窗口在前台（沿用上游 require_foreground 的语义）
+        self.require_foreground = not cfg.background_click or cfg.win_input_type == "foreground"
         if screen.handle.isMinimized:
             screen.handle.restore()
-        if not screen.handle.isActive:
+        if self.require_foreground and not screen.handle.isActive:
             try:
                 screen.handle.setForeground()
             except Exception:
@@ -163,12 +166,19 @@ class DesktopOperator(SchemacraftOperator):
                 # 本模块要能在非 Windows 上导入，不能把 win32gui 当必存在。
                 status_cb("请将游戏切到前台")
         auto.init_input()
-        self._mouse = BackgroundInput()
+        log.info(
+            "图式构筑：已连接 Windows 客户端，输入=%s，后台截图=%s",
+            type(auto.input_handler).__name__,
+            bool(cfg.background_click),
+        )
 
     def ready(self) -> bool:
         from module.game_and_screen import screen
 
-        return screen.handle.isActive and screen.handle.hwnd == self.handle
+        # 后台点击模式下只校验窗口句柄，不要求前台（沿用上游）
+        if screen.handle.hwnd != self.handle:
+            return False
+        return not self.require_foreground or screen.handle.isActive
 
     def lost(self) -> bool:
         from module.game_and_screen import screen
@@ -183,13 +193,17 @@ class DesktopOperator(SchemacraftOperator):
                 return True
         return False
 
-    def pause_reason(self) -> str | None:
-        if getattr(self._mouse, "is_pause", False):
-            return "请先恢复 AALC 的输入"
-        return None
-
     def capture(self):
-        return ScreenShot.take_screenshot_gdi(gray=False)
+        # auto.take_screenshot 内部按输入模块选择 GDI / 设备截图（沿用上游）
+        return auto.take_screenshot(gray=False, interval=0)
+
+    def needs_blank_move(self) -> bool:
+        # 后台点击且窗口非前台时跳过，避免把光标挪到别的窗口
+        if cfg.background_click and cfg.win_input_type != "foreground":
+            return False
+        from module.game_and_screen import screen
+
+        return screen.handle.isActive
 
     def frame_size_ok(self, image) -> tuple[bool, str]:
         from module.game_and_screen import screen
@@ -199,10 +213,10 @@ class DesktopOperator(SchemacraftOperator):
         return super().frame_size_ok(image)
 
     def click(self, x: int, y: int) -> None:
-        self._mouse.mouse_click(x, y)
+        auto.mouse_click(x, y)
 
     def drag(self, x: int, y: int, dx: int, dy: int, duration: float = 0.3) -> None:
-        self._mouse.mouse_drag(x, y, duration, 0, dy)
+        auto.mouse_drag(x, y, duration, 0, dy)
 
     def scroll(self, x: int, y: int, direction: int) -> None:
         from module.automation.input_handlers.input import Input

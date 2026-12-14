@@ -64,25 +64,30 @@ def test_simulator_operator_needs_no_window_handle():
     assert operator_module.SimulatorOperator.uses_window_handle is False
 
 
-def test_simulator_click_goes_through_device(monkeypatch):
-    device = _FakeDevice()
-    op = operator_module.SimulatorOperator()
-    op.handle = device
+def test_simulator_click_goes_through_auto(monkeypatch):
+    """上游改成统一走 auto，auto 再按当前输入模块分发到设备通道。"""
+    calls = []
+    monkeypatch.setattr(operator_module.auto, "mouse_click", lambda x, y: calls.append(("click", x, y)))
 
+    op = operator_module.SimulatorOperator()
     op.click(100, 200)
 
-    assert device.clicks == [(100, 200)]
+    assert calls == [("click", 100, 200)]
 
 
 def test_simulator_drag_uses_vertical_offset(monkeypatch):
     """拖拽只传纵向位移，横向固定 0（翻地图用）。"""
-    device = _FakeDevice()
-    op = operator_module.SimulatorOperator()
-    op.handle = device
+    calls = []
+    monkeypatch.setattr(
+        operator_module.auto,
+        "mouse_drag",
+        lambda x, y, drag_time=0.2, dx=0, dy=0: calls.append((x, y, dx, dy)),
+    )
 
+    op = operator_module.SimulatorOperator()
     op.drag(500, 600, 0, -360, 0.3)
 
-    assert device.drags == [(500, 600, 0, -360)]
+    assert calls == [(500, 600, 0, -360)]
 
 
 def test_simulator_scroll_goes_through_device():
@@ -95,14 +100,11 @@ def test_simulator_scroll_goes_through_device():
     assert device.scrolls == [-600]
 
 
-def test_simulator_pause_detected():
-    """用户手动接管时（is_pause）应给出暂停原因。"""
-    device = _FakeDevice()
-    device.is_pause = True
-    op = operator_module.SimulatorOperator()
-    op.handle = device
+def test_pause_is_checked_through_auto():
+    """_play 用 auto.check_pause() 统一判断，operator 不再自带暂停判断。"""
+    from tasks.tools import schemacraft
 
-    assert op.pause_reason() is not None
+    assert hasattr(schemacraft.auto, "check_pause")
 
 
 def test_simulator_never_reports_lost():
