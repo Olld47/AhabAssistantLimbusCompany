@@ -205,5 +205,47 @@ class GlobalHotKeys:
         self._pressed_keys.discard(canonical_key)
 
 
+class ExactGlobalHotKeys(keyboard.Listener):
+    """独立窗口专用的全局快捷键监听（上游 app/tools 引入）。
+
+    与 GlobalHotKeys 的区别：它自己就是一个 pynput Listener，适用于
+    "窗口打开期间才监听"的场景（例如自动战斗小工具的停止快捷键），
+    不需要常驻进程。
+
+    macOS 的 CapsLock 保护由模块导入时的 _install_caps_lock_guard() 统一安装，
+    它修改的是 keyboard.Listener._EVENTS 类属性，本类同样受益。
+    """
+
+    def __init__(self, hotkeys: dict[str, Callable[[], None]], *args, **kwargs):
+        self._pressed_keys: set[keyboard.Key | keyboard.KeyCode] = set()
+        self._hotkeys = [
+            _ExactHotKey(keyboard.HotKey.parse(hotkey), callback) for hotkey, callback in hotkeys.items()
+        ]
+        super().__init__(
+            on_press=self._on_press,
+            on_release=self._on_release,
+            *args,
+            **kwargs,
+        )
+        self.daemon = True
+
+    def _on_press(self, key, injected=False):
+        if injected:
+            return
+        canonical_key = self.canonical(key)
+        self._pressed_keys.add(canonical_key)
+        pressed_modifiers = {key for key in self._pressed_keys if key in _MODIFIER_KEYS}
+        for hotkey in self._hotkeys:
+            hotkey.press(canonical_key, pressed_modifiers)
+
+    def _on_release(self, key, injected=False):
+        if injected:
+            return
+        canonical_key = self.canonical(key)
+        for hotkey in self._hotkeys:
+            hotkey.release(canonical_key)
+        self._pressed_keys.discard(canonical_key)
+
+
 #: 进程内唯一的全局快捷键监听。
 global_hotkeys = GlobalHotKeys()

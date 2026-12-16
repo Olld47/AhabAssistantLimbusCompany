@@ -77,43 +77,15 @@ def test_missing_startfile_does_not_crash_start_game():
         assert game.start_game() is True
 
 
-def test_schemacraft_logic_has_no_platform_dependency():
-    """玩法逻辑层不应再直接接触 Win32 / 窗口句柄。
+def test_schemacraft_imports_without_win32():
+    """schemacraft 在启动链路上，必须在没有 pywin32 的环境下可导入。
 
-    平台相关的东西都收在 schemacraft_operator 里了，这样上游改动玩法逻辑
-    时不会因为平台代码产生冲突。
+    上游把它拆成无头执行器（tasks/tools/schemacraft.py）+ Qt 窗口
+    （app/tools/schemacraft.py）。win32gui 以可选导入方式降级为 None，
+    使用点已有守卫，不能因为 pywin32 缺失导致整个应用起不来。
     """
     module = importlib.import_module("tasks.tools.schemacraft")
-    for forbidden in ("win32gui", "win32con", "WHEEL_DELTA", "BackgroundInput", "screen"):
-        assert not hasattr(module, forbidden), (
-            f"schemacraft 逻辑层不应再引用 {forbidden}，应留在 schemacraft_operator"
-        )
-
-
-def test_operator_factory_picks_simulator_when_configured(monkeypatch):
-    """配置为模拟器时应选模拟器实现（PlayCover 走这条）。"""
-    module = importlib.import_module("tasks.tools.schemacraft_operator")
-
-    class _Cfg:
-        simulator = True
-
-    monkeypatch.setattr(module, "cfg", _Cfg(), raising=False)
-    assert isinstance(module.create_operator(), module.SimulatorOperator)
-
-
-def test_operator_factory_picks_desktop_by_default(monkeypatch):
-    """未开模拟器时选桌面实现。"""
-    module = importlib.import_module("tasks.tools.schemacraft_operator")
-
-    class _Cfg:
-        simulator = False
-
-    monkeypatch.setattr(module, "cfg", _Cfg(), raising=False)
-    assert isinstance(module.create_operator(), module.DesktopOperator)
-
-
-def test_simulator_operator_does_not_need_window_handle():
-    """模拟器实现不依赖窗口句柄——这是 PlayCover 能用的前提。"""
-    module = importlib.import_module("tasks.tools.schemacraft_operator")
-    assert module.SimulatorOperator.uses_window_handle is False
-    assert module.DesktopOperator.uses_window_handle is True
+    assert module is not None
+    # 非 Windows 上必须能降级；Windows 上是真实模块。两者都可导入。
+    if sys.platform != "win32":
+        assert getattr(module, "win32gui", "missing") is None

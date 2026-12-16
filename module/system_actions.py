@@ -154,9 +154,27 @@ def notify_user(title: str, message: str) -> bool:
     """
     try:
         if os.name == "nt":
-            from app.windows_toast import send_toast
-
-            return bool(send_toast(title, message))
+            # module/ 层不能导入 app.*（分层约束），Windows 通知走
+            # PowerShell 的 ToastNotification，避免反向依赖 UI 层。
+            safe_title = _applescript_quote(title)
+            safe_message = _applescript_quote(message)
+            ps = (
+                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
+                "ContentType=WindowsRuntime] > $null; "
+                "$template = [Windows.UI.Notifications.ToastTemplateManager]::"
+                "FindTemplate(ToastText02); "
+                "$xml = [Windows.UI.Notifications.ToastTemplateManager]::GetTemplateContent($template); "
+                f"$xml.GetElementsByTagName('text')[0].AppendChild($xml.CreateTextNode({safe_title})) > $null; "
+                f"$xml.GetElementsByTagName('text')[1].AppendChild($xml.CreateTextNode({safe_message})) > $null; "
+                "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); "
+                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
+                "'AALC').Show($toast)"
+            )
+            result = _run_command_result(["powershell", "-NoProfile", "-Command", ps])
+            if result.returncode == 0:
+                return True
+            log.warning(f"Windows 系统通知发送失败: {result.stderr.strip()}")
+            return False
 
         if os.uname().sysname == "Darwin":
             script = f'display notification {_applescript_quote(message)} with title {_applescript_quote(title)}'
