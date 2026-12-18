@@ -74,8 +74,13 @@ def run_re_start(monkeypatch):
         monkeypatch.setattr(mirror_module, "auto", device)
         monkeypatch.setattr(mirror_module, "retry", lambda: True)
         monkeypatch.setattr(mirror_module, "time", FakeTime())
-        mirror = object.__new__(Mirror)  # 不走 __init__，re_start 只用 start_time
+        mirror = object.__new__(Mirror)  # 不走 __init__，只补 re_start 用到的字段
         mirror.start_time = 0.0
+        # re_start 重置战败计数时会判断 self.defense_for_solo（见 mirror.py:1292），
+        # fake 对象没走 __init__，这里显式给一个默认值。
+        mirror.defense_for_solo = False
+        mirror.defense_for_solo_turns = 0
+        mirror.defense_for_solo_state = None
         mirror.re_start()
         return device
 

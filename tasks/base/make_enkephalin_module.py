@@ -23,8 +23,12 @@ GRANDET_MAX_WAIT_SECONDS = 7 * 60
 _TIMING_PATTERN = re.compile(r"(\d{1,3})\s*[:：]\s*([0-5]?\d)")
 
 
-def get_the_timing():
-    """获取下一点体力的恢复时间（秒），无法识别时返回 None"""
+def get_the_timing(return_time=False):
+    """获取下一点体力的恢复时间（秒），无法识别时返回 None。
+
+    return_time 参数保留给调用方兼容（tasks/tools/enkephalin_assembly.py），
+    两种情况下都返回秒数，调用方原本就是当秒数用的。
+    """
     module_position = auto.find_element("enkephalin/lunacy_assets.png", take_screenshot=True)
     if not module_position:
         log.debug("未找到狂气图标，无法识别下一点体力的恢复时间")
