@@ -71,11 +71,39 @@ AALC 版本: {self.version}, 配置文件版本: {self.config.get("config_versio
         return stream
 
 
+_LOG_LEVEL_ENV = "AALC_LOG_LEVEL"
+"""控制台日志级别（DEBUG/INFO/WARNING/ERROR/CRITICAL 或数字），默认 DEBUG。"""
+
+_LOG_FILE_LEVEL_ENV = "AALC_LOG_FILE_LEVEL"
+"""logs/debugLog.log 的日志级别，默认 DEBUG（反馈问题时的完整日志来源）。"""
+
+
+def _log_level_from_env(name: str, default: int) -> tuple[int, str | None]:
+    """读环境变量里的日志级别。
+
+    返回 ``(级别, 出错提示)``：未设置时用默认值且无提示，取值非法时回退默认值并把提示交给
+    调用方（handler 挂好后再用 logger 输出，避免在日志系统就绪前直接 print）。
+    """
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default, None
+    if raw.isdigit():
+        return int(raw), None
+    level = logging.getLevelName(raw.upper())
+    if isinstance(level, int):
+        return level, None
+    return default, f"环境变量 {name}={raw!r} 不是合法日志级别，改用 {logging.getLevelName(default)}"
+
+
 class Logger(metaclass=SingletonMeta):
     def __init__(self, translator: Callable[[str], str] | None = None):
         self.logger = logging.getLogger("AALC")
         self.logger.propagate = False  # 避免泄露到其他logger导致重复记录
         self._translator = translator
+
+        # 环境变量控制日志级别（进程启动前设置；未设置保持原来的全量 DEBUG）
+        console_level, console_level_error = _log_level_from_env(_LOG_LEVEL_ENV, logging.DEBUG)
+        file_level, file_level_error = _log_level_from_env(_LOG_FILE_LEVEL_ENV, logging.DEBUG)
 
         # 移除其它第三方库给root logger添加的StreamHandler，避免重复输出
         _root_logger = logging.getLogger()
@@ -99,7 +127,7 @@ class Logger(metaclass=SingletonMeta):
                 translator=translator,
             )
             console_handler.setFormatter(console_formatter)
-            console_handler.setLevel(logging.DEBUG)
+            console_handler.setLevel(console_level)
 
             # 创建日志目录
             os.makedirs("./logs", exist_ok=True)
@@ -114,11 +142,16 @@ class Logger(metaclass=SingletonMeta):
             file_formatter = deepcopy(console_formatter)
             file_formatter.no_color = True  # 输出到文件时不要加颜色符号
             debug_file_handler.setFormatter(file_formatter)
-            debug_file_handler.setLevel(logging.DEBUG)
+            debug_file_handler.setLevel(file_level)
 
-            self.logger.setLevel(logging.DEBUG)
+            # UI 面板由 app/common/log_dispatcher.py 单独挂到 INFO，这里放行到最低处理器级别
+            self.logger.setLevel(min(console_level, file_level, logging.INFO))
             self.logger.addHandler(console_handler)
             self.logger.addHandler(debug_file_handler)
+
+            for message in (console_level_error, file_level_error):
+                if message:
+                    self.logger.warning(message)
 
     def get_logger(self) -> logging.Logger:
         return self.logger
