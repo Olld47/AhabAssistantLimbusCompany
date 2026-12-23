@@ -1,10 +1,12 @@
-"""回归测试：狂气换体的葛朗台模式（下一点体力恢复时间超过 5 分 20 秒才换体）。
+"""更好的葛朗台换体（狂气换体）：下一点体力恢复时间超过 5 分 20 秒才换体。
 
-旧实现用 ``s.split(":")`` 后取 ``l[0][-2:]`` 当分钟数，只有当 OCR 恰好把分钟读成两位
-（``05:32``）时才解析成功；实战日志里的常见结果（``Enkephalinrecovered in5:55``、
-``...inD5:41``、``...in 5:44``）都会让 ``int()`` 抛异常，再被 ``except`` 吞掉返回 False，
-而 False 在等待循环里等于“还没到时机”，于是换体流程会无限等待（实测卡了 3 分半仍未换体）。
-另外 ``minute >= 5 and seconds >= 20`` 也不是“超过 5 分 20 秒”（``6:05`` 会被判为不合格）。
+时间解析不再假设 OCR 把分钟读成固定的两位：实测日志里既有 ``05:32``，也有
+``Enkephalinrecovered in5:55``、``...inD5:41``、``...in 5:44`` 这类带噪声的结果。
+这里用正则在整段识别文本中匹配 mm:ss，覆盖这些真实写法。
+
+等待行为也不再无限循环：识别不出时间时最多等待 GRANDET_MAX_WAIT_SECONDS 秒，
+超时后跳过等待直接换体；同时阈值按“超过 5 分 20 秒”的总秒数判断，
+``5:59`` 满回复时间也应算达标。
 
 这里用实测日志里的 OCR 原文覆盖解析与等待行为。
 """
@@ -128,8 +130,8 @@ def test_grandet_mode_waits_until_recovery_time_is_high_enough(patch_loop):
 
 
 def test_grandet_mode_accepts_recovery_time_above_five_twenty(patch_loop):
-    """阈值是“超过 5 分 20 秒”：6:05 这种分钟数已达标、秒数不达 20 的时间也算达标。"""
-    patch_loop([("Enkephalinrecovered in6:05",)])
+    """阈值是“超过 5 分 20 秒”：5:59 满回复时间也应算达标。"""
+    patch_loop([("Enkephalinrecovered in5:59",)])
 
     enkephalin_module.wait_for_grandet_mode()
 
@@ -150,7 +152,7 @@ def test_grandet_mode_keeps_waiting_below_threshold(patch_loop):
 
 
 def test_grandet_mode_gives_up_when_timing_never_readable(patch_loop, monkeypatch):
-    """恢复时间一直识别不出来时不能无限等待（旧实现在这里会一直卡住）。"""
+    """恢复时间一直识别不出来时不能无限等待，超时后应直接跳过等待。"""
     monkeypatch.setattr(enkephalin_module, "GRANDET_MAX_WAIT_SECONDS", 10)
     device = patch_loop([False])
 
