@@ -49,8 +49,10 @@ if sys.platform == "darwin" and getattr(sys, "frozen", False):
         )
 os.chdir(WORK_DIR)
 
-# 解决 Windows DPI 缩放问题（仅 Windows；macOS 的 HiDPI 由系统与 Qt 自动处理）
-if sys.platform == "win32":
+from utils.os_flags import IS_WINDOWS
+
+# 解决 Windows DPI 缩放问题
+if IS_WINDOWS:
     from ctypes import c_void_p, windll
 
     try:
@@ -78,20 +80,20 @@ from module.logger.my_log import Logger
 Logger(translator=translate_logger_message)
 attach_ui_logging()
 
+# 获取管理员权限
+if IS_WINDOWS:
+    import pyuac
+
 from app.language_manager import LanguageManager
 from app.my_app import MainWindow
 from module.config import cfg
 
-# 获取管理员权限（仅 Windows；macOS 桌面应用通常不需要提权，pyuac 依赖 pywin32 也无法在 mac 导入）
-if sys.platform == "win32":
-    import pyuac
-
-    if not pyuac.isUserAdmin():
-        try:
-            pyuac.runAsAdmin(False)
-            sys.exit(0)
-        except Exception:
-            sys.exit(1)
+if IS_WINDOWS and not pyuac.isUserAdmin():
+    try:
+        pyuac.runAsAdmin(False)
+        sys.exit(0)
+    except Exception:
+        sys.exit(1)
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QApplication

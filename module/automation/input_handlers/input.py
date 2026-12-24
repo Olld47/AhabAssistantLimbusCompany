@@ -5,21 +5,8 @@ from typing import overload
 import pyautogui
 import pyperclip
 
-try:
-    import win32api  # Windows-only
-    import win32con
-    import win32gui
-    from pywintypes import error as PyWinTypesError
-
-    _HAS_WIN32 = True
-except ImportError:
-    win32api = None  # type: ignore[assignment]
-    win32con = None  # type: ignore[assignment]
-    win32gui = None  # type: ignore[assignment]
-    PyWinTypesError = Exception
-    _HAS_WIN32 = False
-
 from module.config import cfg
+from utils.os_flags import IS_WINDOWS
 from utils.singletonmeta import SingletonMeta
 
 from ...game_and_screen import screen
@@ -27,63 +14,62 @@ from ...logger import log
 from . import AbstractInput
 from .scroll_swipe import build_windows_scroll_swipe_plan
 
-key_list = {
-    "a": 0x41,
-    "b": 0x42,
-    "c": 0x43,
-    "d": 0x44,
-    "e": 0x45,
-    "f": 0x46,
-    "g": 0x47,
-    "h": 0x48,
-    "i": 0x49,
-    "j": 0x4A,
-    "k": 0x4B,
-    "l": 0x4C,
-    "m": 0x4D,
-    "n": 0x4E,
-    "o": 0x4F,
-    "p": 0x50,
-    "q": 0x51,
-    "r": 0x52,
-    "s": 0x53,
-    "t": 0x54,
-    "u": 0x55,
-    "v": 0x56,
-    "w": 0x57,
-    "x": 0x58,
-    "y": 0x59,
-    "z": 0x5A,
-    "0": 0x30,
-    "1": 0x31,
-    "2": 0x32,
-    "3": 0x33,
-    "4": 0x34,
-    "5": 0x35,
-    "6": 0x36,
-    "7": 0x37,
-    "8": 0x38,
-    "9": 0x39,
-}
+if IS_WINDOWS:
+    import win32api
+    import win32con
+    import win32gui
+    from pywintypes import error as PyWinTypesError
 
-if _HAS_WIN32:
-    key_list.update(
-        {
-            "enter": win32con.VK_RETURN,
-            "esc": win32con.VK_ESCAPE,
-            "space": win32con.VK_SPACE,
-            "tab": win32con.VK_TAB,
-            "shift": win32con.VK_SHIFT,
-            "ctrl": win32con.VK_CONTROL,
-            "alt": win32con.VK_MENU,
-            "up": win32con.VK_UP,
-            "down": win32con.VK_DOWN,
-            "left": win32con.VK_LEFT,
-            "right": win32con.VK_RIGHT,
-        }
-    )
+    key_list = {
+        "a": 0x41,
+        "b": 0x42,
+        "c": 0x43,
+        "d": 0x44,
+        "e": 0x45,
+        "f": 0x46,
+        "g": 0x47,
+        "h": 0x48,
+        "i": 0x49,
+        "j": 0x4A,
+        "k": 0x4B,
+        "l": 0x4C,
+        "m": 0x4D,
+        "n": 0x4E,
+        "o": 0x4F,
+        "p": 0x50,
+        "q": 0x51,
+        "r": 0x52,
+        "s": 0x53,
+        "t": 0x54,
+        "u": 0x55,
+        "v": 0x56,
+        "w": 0x57,
+        "x": 0x58,
+        "y": 0x59,
+        "z": 0x5A,
+        "0": 0x30,
+        "1": 0x31,
+        "2": 0x32,
+        "3": 0x33,
+        "4": 0x34,
+        "5": 0x35,
+        "6": 0x36,
+        "7": 0x37,
+        "8": 0x38,
+        "9": 0x39,
+        "enter": win32con.VK_RETURN,
+        "esc": win32con.VK_ESCAPE,
+        "space": win32con.VK_SPACE,
+        "tab": win32con.VK_TAB,
+        "shift": win32con.VK_SHIFT,
+        "ctrl": win32con.VK_CONTROL,
+        "alt": win32con.VK_MENU,
+        "up": win32con.VK_UP,
+        "down": win32con.VK_DOWN,
+        "left": win32con.VK_LEFT,
+        "right": win32con.VK_RIGHT,
+    }
 
-if _HAS_WIN32:
     EXTENDED_KEY_VKS = frozenset(
         {
             win32con.VK_UP,
@@ -102,18 +88,13 @@ if _HAS_WIN32:
             win32con.VK_RWIN,
         }
     )
-else:
-    EXTENDED_KEY_VKS = frozenset()
 
-if _HAS_WIN32:
     MESSAGE_KEY_WPARAMS = {
         win32con.VK_LCONTROL: win32con.VK_CONTROL,
         win32con.VK_RCONTROL: win32con.VK_CONTROL,
         win32con.VK_LMENU: win32con.VK_MENU,
         win32con.VK_RMENU: win32con.VK_MENU,
     }
-else:
-    MESSAGE_KEY_WPARAMS = {}
 
 
 class WinAbstractInput(AbstractInput):

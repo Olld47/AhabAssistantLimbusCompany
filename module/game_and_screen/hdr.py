@@ -5,6 +5,7 @@ import sys
 from dataclasses import dataclass
 
 from module.logger import log
+from utils.os_flags import IS_WINDOWS
 
 HDR_COLOR_SPACE = 12  # DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
 
@@ -78,7 +79,7 @@ IID_IDXGIOutput6 = GUID(
     (ctypes.c_ubyte * 8)(0xAD, 0xD7, 0x13, 0x7F, 0x51, 0x3F, 0x77, 0xA1),
 )
 
-if sys.platform == "win32":
+if IS_WINDOWS:
     _QueryInterface = ctypes.WINFUNCTYPE(
         ctypes.c_long,
         ctypes.c_void_p,
@@ -123,10 +124,6 @@ if sys.platform == "win32":
         ctypes.POINTER(ctypes.c_void_p),
     ]
     _dxgi.CreateDXGIFactory1.restype = ctypes.c_long
-else:
-    # macOS/Linux 无 DXGI；保留模块可导入，运行时直接降级
-    _ole32 = None
-    _dxgi = None
 
 
 def _vtable_func(com_ptr: int, index: int, prototype):

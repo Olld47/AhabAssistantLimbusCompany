@@ -19,12 +19,7 @@ repo_root = Path(sys.argv[1])
 sys.path.insert(0, str(repo_root))
 
 source = (repo_root / "main.py").read_text(encoding="utf-8")
-# 只执行到 attach_ui_logging()：这段是"先配好日志"的最小前导。
-# 本分支的 main.py 为 macOS 把 pyuac 包在平台判断里，导入顺序与上游不同，
-# 不能用 main.py 里某个 import 的位置当切片终点，否则会混入 config 导入。
-start = source.index("from app.common.log_dispatcher")
-end = source.index("attach_ui_logging()", start) + len("attach_ui_logging()")
-prelude = source[start:end]
+prelude = source[source.index("from app.common.log_dispatcher") : source.index("# 获取管理员权限")]
 exec(compile(prelude, str(repo_root / "main.py"), "exec"), {"__file__": str(repo_root / "main.py")})
 
 config_loaded_early = "module.config" in sys.modules

@@ -16,10 +16,8 @@ screen_module = importlib.import_module("module.game_and_screen.screen")
 
 @pytest.fixture
 def screen_without_win32(monkeypatch):
-    """模拟 macOS/Linux：win32 模块为 None、_HAS_WIN32 为 False。"""
-    monkeypatch.setattr(screen_module, "_HAS_WIN32", False)
-    for name in ("win32api", "win32con", "win32gui"):
-        monkeypatch.setattr(screen_module, name, None)
+    """模拟 macOS/Linux：IS_WINDOWS=False（上游条件导入模式）。"""
+    monkeypatch.setattr(screen_module, "IS_WINDOWS", False)
     return screen_package.screen
 
 

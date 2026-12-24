@@ -4,15 +4,6 @@ from threading import Event
 from time import monotonic
 from typing import Callable
 
-try:
-    import win32con  # Windows-only：窗口置顶恢复用
-    import win32gui
-except ImportError:
-    # 非 Windows 上 pywin32 不可用。本模块在启动链路上，裸导入会让
-    # 整个应用在 macOS 上起不来；macOS 下走模拟器分支，不会调用 _set_win。
-    win32con = None  # type: ignore[assignment]
-    win32gui = None  # type: ignore[assignment]
-
 from module.automation import auto
 from module.config import cfg
 from module.game_and_screen import screen
@@ -25,7 +16,12 @@ from tasks.base.make_enkephalin_module import (
     make_enkephalin_module,
 )
 from tasks.base.retry import kill_game
+from utils.os_flags import IS_WINDOWS
 from utils.path_manager import path_manager
+
+if IS_WINDOWS:
+    import win32con
+    import win32gui
 
 
 class ProductionRunner:

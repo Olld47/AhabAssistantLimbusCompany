@@ -23,8 +23,10 @@ import threading
 import time
 from pathlib import Path
 
-# 解决 Windows DPI 缩放问题（仅 Windows；macOS 的 HiDPI 由系统与 Qt 自动处理）
-if sys.platform == "win32":
+from utils.os_flags import IS_WINDOWS
+
+# 解决 Windows DPI 缩放问题
+if IS_WINDOWS:
     from ctypes import c_void_p, windll
 
     try:
@@ -221,7 +223,10 @@ os.environ['AALC_DEV_MODE'] = '1'
 """
 
         # Replace admin check
-        dev_content = dev_content.replace("if not pyuac.isUserAdmin():", "if False and not pyuac.isUserAdmin():")
+        dev_content = dev_content.replace(
+            "if IS_WINDOWS and not pyuac.isUserAdmin():",
+            "if False and IS_WINDOWS and not pyuac.isUserAdmin():",
+        )
 
         # Replace mutex check
         dev_content = dev_content.replace(

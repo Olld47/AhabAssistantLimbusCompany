@@ -5,15 +5,12 @@ from time import sleep, time
 
 import psutil
 
-try:
-    import win32gui  # Windows-only
-except ImportError:
-    # macOS / Linux：没有 Win32 窗口接口。模块仍要能导入（启动链路会加载它），
-    # 只是窗口相关的检测手段不可用，改为按进程名判断。
-    win32gui = None  # type: ignore[assignment]
-
 from module.config import cfg
+from utils.os_flags import IS_WINDOWS
 from utils.singletonmeta import SingletonMeta
+
+if IS_WINDOWS:
+    import win32gui
 
 
 class Game(metaclass=SingletonMeta):
@@ -39,7 +36,7 @@ class Game(metaclass=SingletonMeta):
                 proc_name = proc.info["name"]
                 # 精确匹配进程名（区分大小写，取决于系统）
                 if self.process_name in proc_name:
-                    if win32gui is None:
+                    if not IS_WINDOWS:
                         # 非 Windows：没有窗口句柄可查，进程存在即视为存活。
                         self.log.debug(f"游戏已启动：{self.process_name}，进程ID：{proc.pid}")
                         return True

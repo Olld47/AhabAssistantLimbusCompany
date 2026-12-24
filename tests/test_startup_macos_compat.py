@@ -41,11 +41,16 @@ def test_startup_modules_import_without_win32(module_name):
     assert module is not None
 
 
-def test_game_module_tolerates_missing_win32gui():
-    """win32gui 缺失时应降级为 None，而不是让导入崩溃。"""
+def test_game_module_imports_without_win32gui():
+    """game 模块必须在没有 pywin32 的环境下可导入。
+
+    上游改用 utils.os_flags.IS_WINDOWS 条件导入：非 Windows 上根本不导入
+    win32gui，因此模块上不会有这个属性，但导入本身必须成功。
+    """
     game_module = importlib.import_module("module.game_and_screen.game")
-    # 非 Windows 上应为 None；Windows 上为真实模块。两者都不应抛异常。
-    assert hasattr(game_module, "win32gui")
+    assert game_module is not None
+    if sys.platform != "win32":
+        assert not hasattr(game_module, "win32gui")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="仅在非 Windows 上校验降级行为")

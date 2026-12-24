@@ -6,6 +6,7 @@ from module.automation import auto
 from module.decorator.decorator import begin_and_finish_time_log
 from module.logger import log
 from tasks.base.retry import check_times, retry
+from utils.image_utils import ImageUtils
 from utils.path_manager import path_manager
 
 # 徽章区域以 2560×1440 为基准，随截图尺寸缩放。
@@ -15,6 +16,26 @@ PASS_SEASONAL_DOT_ROI = (520, 935, 615, 1020)
 MAIL_DOT_ROI = (2245, 155, 2340, 220)
 REWARD_DOT_MIN_AREA = 500
 PASS_MISSION_PAGE_HEIGHT = 5 * 174
+
+
+def _available_pass_templates(*targets: str) -> list[str]:
+    """只保留当前游戏语言路径下存在的模板。
+
+    ``pass/*2_assets.png`` 只有 zh_cn 有，en 没有。find_element 会把路径
+    状态锁定到当前命中的语言（如 default/en），随后再查只在 zh_cn 存在的
+    模板就会报「未找到图片： pass/daily2_assets.png」。
+    因此这里按当前语言目录过滤，避免查询不存在的备用模板。
+    """
+    from module.config import cfg
+
+    language = "zh_cn" if cfg.language_in_program == "zh_cn" else "en"
+    theme = "dark" if path_manager.current_theme == "dark" else "default"
+    prefix = f"{theme}/{language}"
+    return [
+        target
+        for target in targets
+        if any(path.startswith(prefix) for path in ImageUtils.existing_image_paths(target))
+    ]
 
 
 def reward_red_dot_mask(roi_rgb):
@@ -64,7 +85,7 @@ def get_pass_prize(*, claim_missions=True, claim_rewards=True):
             return False
         if auto.take_screenshot() is None:
             continue
-        if auto.find_element("pass/daily_assets.png") or auto.find_element("pass/daily2_assets.png"):
+        if any(auto.find_element(t) for t in _available_pass_templates("pass/daily_assets.png", "pass/daily2_assets.png")):
             break
         if auto.click_element("pass/pass_missions_assets.png"):
             continue
@@ -75,7 +96,7 @@ def get_pass_prize(*, claim_missions=True, claim_rewards=True):
             auto.mouse_click(*season_position)
             continue
         auto.mouse_to_blank()
-    for name, target, alternate, tab_roi in (
+    mission_tabs = (
         (
             ("Daily", "pass/daily_assets.png", "pass/daily2_assets.png", PASS_DAILY_DOT_ROI),
             ("Weekly", "pass/weekly_assets.png", "pass/weekly2_assets.png", PASS_WEEKLY_DOT_ROI),
@@ -83,7 +104,14 @@ def get_pass_prize(*, claim_missions=True, claim_rewards=True):
         )
         if claim_missions
         else ()
-    ):
+    )
+    for name, target, alternate, tab_roi in mission_tabs:
+        # 只查当前语言实际存在的模板（en 没有 *2_assets.png）
+        candidates = _available_pass_templates(target, alternate)
+        if not candidates:
+            continue
+        target = candidates[0]
+        alternate = candidates[1] if len(candidates) > 1 else None
         log.info(f"正在领取 {name} 任务奖励")
         start_time = time()
         while True:
@@ -99,9 +127,11 @@ def get_pass_prize(*, claim_missions=True, claim_rewards=True):
             if not tab_dots:
                 break
             if name == "Seasonal":
-                if not (auto.click_element("pass/weekly_assets.png") or auto.click_element("pass/weekly2_assets.png")):
+                weekly_candidates = _available_pass_templates("pass/weekly_assets.png", "pass/weekly2_assets.png")
+                if not any(auto.click_element(t) for t in weekly_candidates):
                     continue
-            if not (auto.click_element(target) or auto.click_element(alternate)):
+            click_targets = [target] + ([alternate] if alternate else [])
+            if not any(auto.click_element(t) for t in click_targets):
                 continue
             if not _claim_pass_missions(start_time):
                 return False

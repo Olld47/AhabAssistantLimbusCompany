@@ -1,20 +1,5 @@
+import os
 import time
-
-try:
-    from ctypes import windll
-
-    import pywintypes
-    import win32gui
-    import win32ui
-
-    _HAS_WIN32 = True
-except ImportError:
-    # macOS/Linux：GDI 截图接口不可用；pyautogui 截图路径仍然可用
-    windll = None  # type: ignore[assignment]
-    pywintypes = None  # type: ignore[assignment]
-    win32gui = None  # type: ignore[assignment]
-    win32ui = None  # type: ignore[assignment]
-    _HAS_WIN32 = False
 
 import pyautogui
 from PIL import Image
@@ -24,6 +9,15 @@ from module.config import cfg
 from module.game_and_screen import screen
 from module.logger import log
 from module.my_error.my_error import userStopError, withOutGameWinError
+from utils.os_flags import IS_WINDOWS
+
+if IS_WINDOWS:
+    from ctypes import windll
+
+    import pywintypes
+    import win32gui
+    import win32process
+    import win32ui
 
 
 class ScreenShot:
@@ -102,7 +96,7 @@ class ScreenShot:
             PIL.Image: 截图图像
         """
         # 设置DPI感知，避免缩放影响
-        if windll is not None:
+        if IS_WINDOWS:
             windll.user32.SetProcessDPIAware()
 
         # 获取屏幕尺寸
@@ -131,8 +125,6 @@ class ScreenShot:
         )
 
         # 转换成PIL图像（需要 pywin32）
-        import win32ui
-
         bmp = win32ui.CreateBitmapFromHandle(hbitmap)
         bmpinfo = bmp.GetInfo()
         bmpstr = bmp.GetBitmapBits(True)
@@ -267,10 +259,6 @@ class ScreenShot:
 
         except (pywintypes.error, withOutGameWinError) as e:
             log.error(f"后台截图报错: {e}，尝试重启游戏")
-            import os
-
-            import win32process
-
             try:
                 _, pid = win32process.GetWindowThreadProcessId(screen.handle.hwnd)
                 os.system(f"taskkill /F /PID {pid}")
